@@ -13,8 +13,9 @@ var rootCmd = &cobra.Command{
     Use:   "harness",
     Short: "Memory-centric agent harness",
     RunE: func(cmd *cobra.Command, args []string) error {
-        _, err := fmt.Println("hi im harness")
-        return err
+        fmt.Println("provider:", provider)
+        fmt.Println("model:", model)
+        return nil
     },
 }
 

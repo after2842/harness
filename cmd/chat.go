@@ -10,8 +10,10 @@ var chatCmd = &cobra.Command{
     Use: "chat",
 	Short: "Chat starts from here.",
     RunE: func(cmd *cobra.Command, args []string) error {
-        _, err := fmt.Println("chat is starting now...")
-		return err
+       fmt.Println("chat is starting now...")
+	   fmt.Println("provider: ", provider)
+	   fmt.Println("model: ", model)
+		return nil
     },
 }
 

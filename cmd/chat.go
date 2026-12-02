@@ -34,9 +34,7 @@ var chatCmd = &cobra.Command{
 
 		scanner := bufio.NewScanner(os.Stdin)
 
-		req := domain.Request{
-			Messages: []domain.Message{},
-		}
+		session := domain.NewSession("sess1")
 	
 		for {
 			fmt.Print("You: ")
@@ -50,19 +48,12 @@ var chatCmd = &cobra.Command{
 			if prompt == "/exit" {
 				break
 			}
-
-			req.Messages = append(req.Messages, domain.Message{
-					Role: "user", 
-					Content: prompt,
-				},
-			)
 	
-			res, err := agent.Run(cmd.Context(), req)
+			res, err := agent.Run(cmd.Context(), session, prompt)
+			
 			if err != nil {
 				return err
 			}
-
-			req.Messages = append(req.Messages, res.Message)
 
 			fmt.Println("Agent:", res.Message.Content)
 		}

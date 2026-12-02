@@ -5,10 +5,10 @@ type Message struct {
     Content string
 }
 
-type Request struct {
-    Messages []Message
-}
-
 type Response struct {
     Message Message
+}
+
+type Request struct {
+    Messages []Message
 }

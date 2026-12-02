@@ -45,6 +45,9 @@ func (c *Client) Generate(ctx context.Context, req domain.Request) (domain.Respo
             Input: responses.ResponseNewParamsInputUnion{
                 OfInputItemList: inputs,
             },
+            Tools: []responses.ToolUnionParam{
+                responses.ToolParamOfWebSearch(responses.WebSearchToolTypeWebSearch),
+            },
         },
     )
 

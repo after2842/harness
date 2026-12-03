@@ -1,15 +1,19 @@
 package builtin
 
-import(
+import (
+	"context"
+	"errors"
+	"encoding/json"
+	"fmt"
 	"strconv"
 
 	"harness/core/domain"
 	"harness/core/ports"
 )
 
-type Calculator struct {}
+type Calculator struct{}
 
-var _ ports.Tools = Calculator{} // is Calculator{} IS ports.Tools? 
+var _ ports.Tool = Calculator{} // is Calculator{} IS ports.Tools?
 
 func (Calculator) ToolDefinitions() []domain.ToolDefinition {
 	return []domain.ToolDefinition{{
@@ -27,7 +31,7 @@ func (Calculator) ToolDefinitions() []domain.ToolDefinition {
 	}}
 }
 
-func (Calculator) Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error){
+func (Calculator) Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error) {
 	var args struct {
 		A *float64 `json:"a"`
 		B *float64 `json:"b"`
@@ -45,4 +49,4 @@ func (Calculator) Execute(ctx context.Context, call domain.ToolCall) (domain.Too
 		CallID:  call.ID,
 		Content: strconv.FormatFloat(*args.A+*args.B, 'f', -1, 64),
 	}, nil
-}	
+}

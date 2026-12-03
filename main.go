@@ -1,8 +1,8 @@
 package main
 
 import (
-	"os"
 	"harness/cmd"
+	"os"
 )
 
 func main() {

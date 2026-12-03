@@ -1,6 +1,9 @@
 package tools
 
 import(
+	"context"
+	"fmt"
+
 	"harness/core/ports"
 	"harness/core/domain"
 )
@@ -13,7 +16,7 @@ type Registry struct{
 
 func NewRegistry() (*Registry){
 	return &Registry{
-		tools: make(map[string]ports.Tool)
+		tools: make(map[string]ports.Tool),
 	}
 }
 
@@ -27,7 +30,7 @@ func (r *Registry) RegisterTool(tool ports.Tool) {
 func (r *Registry)Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error){
 	targetTool, ok := r.tools[call.Name]
 	if !ok {
-		return domain.ToolResult{}. fmt.Errorf("unknown tool %s", call.Name)
+		return domain.ToolResult{}, fmt.Errorf("unknown tool %s", call.Name)
 	}
 	return targetTool.Execute(ctx, call)
 }

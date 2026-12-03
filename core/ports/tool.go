@@ -8,5 +8,5 @@ import (
 
 type Tool interface {
 	ToolDefinitions() ([]domain.ToolDefinition)
-	Execute(ctx context.Context, domain.ToolCall) (domain.ToolResult, error)
+	Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error)
 }

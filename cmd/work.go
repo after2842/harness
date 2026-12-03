@@ -1,27 +1,27 @@
 package cmd
 
 import (
-    "fmt"
+	"fmt"
 	"strings"
 
-    "github.com/spf13/cobra"
+	"github.com/spf13/cobra"
 )
 
 var workCmd = &cobra.Command{
-    Use:   "work [task]",
-    Short: "Execute a task",
-    Args:  cobra.MinimumNArgs(1),
+	Use:   "work [task]",
+	Short: "Execute a task",
+	Args:  cobra.MinimumNArgs(1),
 
-    RunE: func(cmd *cobra.Command, args []string) error {
-        task := strings.Join(args, " ")
+	RunE: func(cmd *cobra.Command, args []string) error {
+		task := strings.Join(args, " ")
 
-        fmt.Println("Working Task:\n", task)
-        // Execute task using agent runtime
+		fmt.Println("Working Task:\n", task)
+		// Execute task using agent runtime
 
-        return nil
-    },
+		return nil
+	},
 }
 
 func init() {
-    rootCmd.AddCommand(workCmd)
+	rootCmd.AddCommand(workCmd)
 }

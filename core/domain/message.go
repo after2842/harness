@@ -1,25 +1,26 @@
 package domain
 
-type Role string 
+type Role string
 
 const (
-    RoleSystem Role = "system"
-    RoleUser Role = "user"
-    RoleAssistant Role = "assistant"
-    RoleTool Role = "tool"
+	RoleSystem    Role = "system"
+	RoleUser      Role = "user"
+	RoleAssistant Role = "assistant"
+	RoleTool      Role = "tool"
 )
 
 type Message struct {
-    Role    Role
-    Content string
-    ToolCalls []ToolCall
-    ToolResult *ToolResult  // It's a pointer, because ToolResult is either nil or something.
+	Role       Role
+	Content    string
+	ToolCalls  []ToolCall
+	ToolResult *ToolResult // It's a pointer, because ToolResult is either nil or something.
 }
 
 type Response struct {
-    Message Message
+	Message Message
 }
 
 type Request struct {
-    Messages []Message
+    ToolDefinitions []ToolDefinition
+	Messages []Message
 }

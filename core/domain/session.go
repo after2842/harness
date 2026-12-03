@@ -14,9 +14,9 @@ type Session struct {
 func NewSession (id string) (*Session) {
 	return &Session{
 		ID: id,
-		Message: []Message{},
-		CreatedAt time.now(),
-		UpdatedAt time.now(),
+		Messages: []Message{},
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
 	}
 }
 

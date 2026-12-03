@@ -6,5 +6,5 @@ import (
 )
 
 type Provider interface {
-	Generate (ctx context.Context, req domain.Request) (domain.Response, error)
+	Generate(ctx context.Context, req domain.Request) (domain.Response, error)
 }

@@ -13,7 +13,7 @@ type Message struct {
     Role    Role
     Content string
     ToolCalls []ToolCall
-    ToolResult *ToolResult
+    ToolResult *ToolResult  // It's a pointer, because ToolResult is either nil or something.
 }
 
 type Response struct {

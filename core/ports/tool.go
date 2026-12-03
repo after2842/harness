@@ -6,6 +6,7 @@ import (
 	"harness/core/domain"
 )
 
-type ToolExecutor interface {
+type Tool interface {
+	ToolDefinitions() ([]domain.ToolDefinition)
 	Execute(ctx context.Context, domain.ToolCall) (domain.ToolResult, error)
 }

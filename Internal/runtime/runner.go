@@ -10,14 +10,14 @@ import (
 
 type Runtime struct {
 	provider ports.Provider	//provider is whoever can `generate` LLM infer
-	toolExecutor port.ToolExecutor // ToolExecutor is whoever can `execute` tool
+	tool port.Tool // Too is whoever can `execute` and can name `definition` of tool
 	maxLoop int
 }
 
-func New(provider ports.Provider, toolExecutor ports.ToolExecutor) (*Runtime) {
+func New(provider ports.Provider, tool ports.Tool) (*Runtime) {
 	return &Runtime{
 		provider: provider,
-		toolExecutor: toolExecutor,
+		tool: tool,
 		maxLoop: 10,
 	}
 }
@@ -29,6 +29,7 @@ func (r *Runtime) Run(ctx context.Context, session domain.Session, prompt string
 		Content: prompt,
 	})
 
+	// Agentic loop
 	for i := 0; i < r.maxLoop; i++ {
 		req := domain.Request{Messages: session.Messages}
 
@@ -47,7 +48,7 @@ func (r *Runtime) Run(ctx context.Context, session domain.Session, prompt string
 	
 
 		for _, call := range res.ToolCalls{
-			toolRes, err := r.toolExecutor.Execute(ctx, call)
+			toolRes, err := r.tool.Execute(ctx, call)
 			if err {
 				toolRes = domain.ToolResult{
 					CallID: call.ID, 

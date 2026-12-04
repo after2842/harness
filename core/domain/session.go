@@ -20,6 +20,6 @@ func NewSession (id string) (*Session) {
 	}
 }
 
-func (s *Session) AppendSession(msg Message) {
-	s.Messages = append(s.Messages, msg)
+func (s *Session) AppendSession(msg []Message) {
+	s.Messages = append(s.Messages, msg...)
 }

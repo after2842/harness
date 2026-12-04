@@ -1,23 +1,38 @@
 package domain
 
+import(
+    "time"
+)
+
+type MessageType string
 type Role string
 
 const (
-	RoleSystem    Role = "system"
-	RoleUser      Role = "user"
-	RoleAssistant Role = "assistant"
-	RoleTool      Role = "tool"
+    TypeMessage    MessageType = "message"
+    TypeReasoning  MessageType = "reasoning"
+    TypeToolCall   MessageType = "tool_call"
+    TypeToolResult MessageType = "tool_result"
+)
+
+const (
+    RoleSystem    Role = "system"
+    RoleDeveloper Role = "developer"
+    RoleUser      Role = "user"
+    RoleAssistant Role = "assistant"
+    RoleTool      Role = "tool"
 )
 
 type Message struct {
-	Role       Role
-	Content    string
-	ToolCalls  []ToolCall
-	ToolResult *ToolResult // It's a pointer, because ToolResult is either nil or something.
+    Type       MessageType `json:"type"`
+    Role       Role        `json:"role"`
+    Content    string      `json:"content,omitempty"`
+    ToolCall   *ToolCall   `json:"tool_call,omitempty"`
+    ToolResult *ToolResult `json:"tool_result,omitempty"`
+    CreatedAt  time.Time   `json:"created_at"`
 }
 
 type Response struct {
-	Message Message
+	Messages []Message
 }
 
 type Request struct {

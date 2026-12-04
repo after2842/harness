@@ -22,11 +22,16 @@ func New(provider ports.Provider, tool ports.Tool) *Runtime {
 	}
 }
 
-func (r *Runtime) Run(ctx context.Context, session *domain.Session, prompt string) (domain.Response, error) {
+func (r *Runtime) Run(ctx context.Context, 
+	session *domain.Session, 
+	prompt string,
+	onMessage func(msg domain.Message),
+	) (domain.Response, error) {
 
 	session.AppendSession(domain.Message{
-		Role:    "user",
-		Content: prompt,
+		Type: 		domain.TypeMessage,
+		Role:		domain.RoleUser,
+		Content: 	prompt,
 	})
 
 	// Agentic loop
@@ -35,20 +40,35 @@ func (r *Runtime) Run(ctx context.Context, session *domain.Session, prompt strin
 			Messages: session.Messages,
 			ToolDefinitions: r.tool.ToolDefinitions(),
 		}
-
+		
+		// provider(client) logic 
 		res, err := r.provider.Generate(ctx, req)
 
 		if err != nil {
 			return domain.Response{}, err
 		}
 
-		session.AppendSession(res.Message)
+		session.AppendSession(res.Messages)	// append whatever LLM generated
 
-		if len(res.Message.ToolCalls) == 0 {
-			return res, nil
+
+		// Among LLM generated Messages, send thinking+toolcall type to cmd as callback
+		// and collect Toolcalls
+		var toolCalls []domain.ToolCall
+
+		for _, msg := range res.Messages {
+			onMessage(msg)
+	
+			if msg.Type == domain.TypeToolCall {
+				toolCalls = append(toolCalls, *msg.ToolCall)
+			}
+		}
+	
+		if len(toolCalls) == 0 {
+			return domain.Response{}, nil		// needs to output final answer, but leave it as empty cause onMessage() will deliver that too for now
 		}
 
-		for _, call := range res.Message.ToolCalls {
+
+		for _, call := range toolCalls {
 			toolRes, err := r.tool.Execute(ctx, call)
 			if err != nil {
 				toolRes = domain.ToolResult{
@@ -58,8 +78,9 @@ func (r *Runtime) Run(ctx context.Context, session *domain.Session, prompt strin
 				}
 			}
 			session.AppendSession(domain.Message{
+				Type:		domain.TypeToolResult,
 				Role:       domain.RoleTool,
-				ToolResult: &toolRes,
+				ToolResult:	&toolRes,
 			})
 		}
 	}

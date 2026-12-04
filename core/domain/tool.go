@@ -3,19 +3,19 @@ package domain
 import "encoding/json"
 
 type ToolDefinition struct {
-	Name        string
-	Description string
-	Parameters  json.RawMessage
+    Name        string          `json:"name"`
+    Description string          `json:"description"`
+    Parameters  json.RawMessage `json:"parameters"`
 }
 
 type ToolCall struct {
-	ID        string
-	Name      string
-	Arguments json.RawMessage
+    ID        string          `json:"id"`
+    Name      string          `json:"name"`
+    Arguments json.RawMessage `json:"arguments"`
 }
 
 type ToolResult struct {
-	CallID  string
-	Content string
-	IsError bool
+    CallID  string `json:"call_id"`
+    Content string `json:"content"`
+    IsError bool   `json:"is_error"`
 }

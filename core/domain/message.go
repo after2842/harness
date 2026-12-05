@@ -26,8 +26,10 @@ type Message struct {
     Type       MessageType `json:"type"`
     Role       Role        `json:"role"`
     Content    string      `json:"content,omitempty"`
+
     ToolCall   *ToolCall   `json:"tool_call,omitempty"`
     ToolResult *ToolResult `json:"tool_result,omitempty"`
+    Reasoning  *Reasoning   `json:"reasoning,omitempty"`
     CreatedAt  time.Time   `json:"created_at"`
 }
 

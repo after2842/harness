@@ -45,6 +45,7 @@ var chatCmd = &cobra.Command{
 
 		session := domain.NewSession("sess1")
 
+		// user ask to agent's final ans
 		for {
 			fmt.Print("You: ")
 
@@ -58,7 +59,31 @@ var chatCmd = &cobra.Command{
 				break
 			}
 
-			res, err := agent.Run(cmd.Context(), session, prompt)
+			res, err := agent.Run(cmd.Context(), 
+			session, 
+			prompt, 
+			func(msg domain.Message){
+				switch msg.Type{
+				case domain.TypeMessage:
+					fmt.Println("[AI]: ", msg.Content)
+				case domain.TypeReasoning:
+					if msg.Reasoning != nil {
+						fmt.Println("[AI] Reasoning: ", msg.Reasoning.Summary)
+					}
+					fmt.Println("[AI]: Reasoning is nil", )
+				case domain.TypeToolCall:
+					if msg.ToolCall != nil {
+						fmt.Println("[AI] Tool Call: ", msg.ToolCall.Name)
+					}
+					fmt.Println("[AI]: ToolCall is nil", )
+				case domain.TypeToolResult:
+					if msg.TypeToolResult != nil {
+						fmt.Println("[AI] ToolResult : ", msg.ToolResult.Content)
+					}
+					fmt.Println("[AI]: Reasoning is nil", )
+				} 
+			},
+		)
 
 			if err != nil {
 				return err

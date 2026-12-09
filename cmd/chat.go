@@ -17,7 +17,7 @@ import (
 
 var chatCmd = &cobra.Command{
 	Use:   "chat",
-	Short: "This is a one turn chat.",
+	Short: "This is the chat with LLM.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 
 		apiKey, err := config.GetAPIKey(provider)
@@ -59,7 +59,7 @@ var chatCmd = &cobra.Command{
 				break
 			}
 
-			res, err := agent.Run(cmd.Context(), 
+			_, err := agent.Run(cmd.Context(), 
 			session, 
 			prompt, 
 			func(msg domain.Message){
@@ -69,18 +69,24 @@ var chatCmd = &cobra.Command{
 				case domain.TypeReasoning:
 					if msg.Reasoning != nil {
 						fmt.Println("[AI] Reasoning: ", msg.Reasoning.Summary)
+					} else {
+						fmt.Println("[AI]: Reasoning is nil", )
 					}
-					fmt.Println("[AI]: Reasoning is nil", )
+					
 				case domain.TypeToolCall:
 					if msg.ToolCall != nil {
 						fmt.Println("[AI] Tool Call: ", msg.ToolCall.Name)
+					}else{
+						fmt.Println("[AI]: ToolCall is nil", )
 					}
-					fmt.Println("[AI]: ToolCall is nil", )
+					
 				case domain.TypeToolResult:
-					if msg.TypeToolResult != nil {
+					if msg.ToolResult != nil {
 						fmt.Println("[AI] ToolResult : ", msg.ToolResult.Content)
+					} else {
+						fmt.Println("[AI]: ToolResult is nil", )
 					}
-					fmt.Println("[AI]: Reasoning is nil", )
+					
 				} 
 			},
 		)
@@ -89,7 +95,7 @@ var chatCmd = &cobra.Command{
 				return err
 			}
 
-			fmt.Println("Agent:", res.Message.Content)
+		
 		}
 
 		return scanner.Err()

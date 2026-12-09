@@ -28,10 +28,11 @@ func (r *Runtime) Run(ctx context.Context,
 	onMessage func(msg domain.Message),
 	) (domain.Response, error) {
 
-	session.AppendSession(domain.Message{
+	session.AppendSession([]domain.Message{domain.Message{
 		Type: 		domain.TypeMessage,
 		Role:		domain.RoleUser,
 		Content: 	prompt,
+	},
 	})
 
 	// Agentic loop
@@ -56,7 +57,7 @@ func (r *Runtime) Run(ctx context.Context,
 		var toolCalls []domain.ToolCall
 
 		for _, msg := range res.Messages {
-			onMessage(msg)
+			onMessage(msg)	// chat.go knows how the function execution looks like, and runtime is the oen who actually execute
 	
 			if msg.Type == domain.TypeToolCall {
 				toolCalls = append(toolCalls, *msg.ToolCall)
@@ -77,10 +78,12 @@ func (r *Runtime) Run(ctx context.Context,
 					IsError: true,
 				}
 			}
-			session.AppendSession(domain.Message{
+			session.AppendSession([]domain.Message{
+				{
 				Type:		domain.TypeToolResult,
 				Role:       domain.RoleTool,
 				ToolResult:	&toolRes,
+				},
 			})
 		}
 	}

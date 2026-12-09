@@ -2,7 +2,9 @@ package openai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"time"
 
 	"harness/core/domain"
 
@@ -84,9 +86,9 @@ func (c *Client) Generate(ctx context.Context, req domain.Request) (domain.Respo
 
 		case domain.TypeToolCall:
 			input := responses.ResponseInputItemParamOfFunctionCall(
-				msg.Arguments,
-				msg.CallID,
-				msg.ToolName,
+				string(msg.ToolCall.Arguments),
+				msg.ToolCall.ID,
+				msg.ToolCall.Name,
 			)
 			inputs = append(inputs, input)
 
@@ -156,51 +158,7 @@ func (c *Client) Generate(ctx context.Context, req domain.Request) (domain.Respo
 	}
 
 	// Convert OpenAI response(the sdk struct) to Response{} struct in domain
-	messages := make([]domain.Message, 0, len(resp.Output))
-
-	for _, item := range resp.Output {
-		switch item.Type {
-	
-		case domain.TypeMessage:
-			msg := item.AsMessage()
-	
-			var content string
-	
-			for _, c := range msg.Content {
-				if c.Type == "output_text" {
-					content += c.Text
-				}
-			}
-	
-			messages = append(messages, domain.Message{
-				Type:    domain.TypeMessage,
-				Role:    domain.RoleAssistant,
-				Content: content,
-			})
-	
-		case domain.TypeToolCall:
-			call := item.AsFunctionCall()
-	
-			messages = append(messages, domain.Message{
-				Type:      domain.TypeToolCall,
-				Role:      domain.RoleAssistant,
-				CallID:    call.CallID,
-				ToolName:  call.Name,
-				Arguments: call.Arguments,
-			})
-
-		case domain.TypeReasoning:
-			call := item.AsFunctionCall()
-	
-			messages = append(messages, domain.Message{
-				Type:      domain.TypeToolCall,
-				Role:      domain.RoleAssistant,
-				CallID:    call.CallID,
-				ToolName:  call.Name,
-				Arguments: call.Arguments,
-			})
-		}
-	}
+	return fromOpenAIResponse(resp)
 }
 
 
@@ -264,7 +222,6 @@ func fromOpenAIResponse(
             messages = append(messages, domain.Message{
                 Type:      domain.TypeMessage,
                 Role:      domain.RoleAssistant,
-                Phase:     domain.MessagePhase(msg.Phase),
                 Content:   content,
                 CreatedAt: time.Now(),
             })
@@ -276,7 +233,7 @@ func fromOpenAIResponse(
                 Type: domain.TypeToolCall,
                 Role: domain.RoleAssistant,
                 ToolCall: &domain.ToolCall{
-                    CallID:    call.CallID,
+                    ID:        call.CallID,
                     Name:      call.Name,
                     Arguments: json.RawMessage(call.Arguments),
                 },
@@ -296,7 +253,6 @@ func fromOpenAIResponse(
                 Type: domain.TypeReasoning,
                 Role: domain.RoleAssistant,
                 Reasoning: &domain.Reasoning{
-                    ID:       reasoning.ID,
                     Provider: "openai",
                     Summary:  summary,
                     RawData:  json.RawMessage(reasoning.RawJSON()),

@@ -71,6 +71,11 @@ func (r *Runtime) Run(ctx context.Context,
 
 		for _, call := range toolCalls {
 			toolRes, err := r.tool.Execute(ctx, call)
+			onMessage(domain.Message{
+				Type: domain.TypeToolResult,
+				Role: domain.RoleTool,
+				ToolResult: &toolRes,
+			})
 			if err != nil {
 				toolRes = domain.ToolResult{
 					CallID:  call.ID,

@@ -48,101 +48,82 @@ var chatCmd = &cobra.Command{
 		var session *domain.Session
 		sessionMap := make(map[string]*domain.Session)
 		sessionsList := []string{"New Chat"}
-		prompt := ""
-		count := 1
+		showSessionList := true
 		
 
 		// user ask to agent's final ans
 		for {
-			if count == 1 {
 				var sessionID string
+				
+				if showSessionList {
+					err := huh.NewSelect[string]().
+					Title("Session List. Select to Resume or Start the chat.").
+					Options(
+						(huh.NewOptions(sessionsList...))...
+					).
+					Value(&sessionID).
+					Run()
+
+					if err != nil{
+						return err
+					}				
 					
-				err := huh.NewSelect[string]().
-				Title("Session List. Select to Resume or Start the chat.").
-				Options(
-					(huh.NewOptions(sessionsList...))...
-				).
-				Value(&sessionID).
-				Run()
-
-				if err != nil{
-					return err
-				}
-
-				if sessionID == "New Chat"{
-					session = domain.NewSession(uuid.NewString())
-					sessionsList = append(sessionsList, session.ID)
-					sessionMap[session.ID] = session
-					fmt.Print(">> ")
-					if !scanner.Scan() {
-						break
-					}
-					prompt = scanner.Text()
-					
-					if prompt == "/exit" {
-						break
-					}
-				} else {
-					session = sessionMap[sessionID]
-					fmt.Print(">> ")
-					if !scanner.Scan() {
-						break
-					}
-					prompt = scanner.Text()
-					
-					if prompt == "/exit" {
-						break
-					}
-				}
-				if count == 1{
-					count = 0
-				}
-			}
-
-
-			fmt.Print(">> ")
-			if !scanner.Scan() {
-				break
-			}
-			prompt = scanner.Text()
-			
-			if prompt == "/exit" {
-				break
-			}
-
-
-			_, err = agent.Run(cmd.Context(), 
-			session, 
-			prompt, 
-			func(msg domain.Message){
-				switch msg.Type{
-				case domain.TypeMessage:
-					fmt.Println("[AI]: ", msg.Content)
-				case domain.TypeReasoning:
-					if msg.Reasoning != nil {
-						fmt.Println("[AI] Reasoning: ", msg.Reasoning.Summary)
+					if sessionID == "New Chat"{
+						session = domain.NewSession(uuid.NewString())
+						sessionsList = append(sessionsList, session.ID)
+						sessionMap[session.ID] = session
 					} else {
-						fmt.Println("[AI]: Reasoning is nil", )
+						session = sessionMap[sessionID]
 					}
-					
-				case domain.TypeToolCall:
-					if msg.ToolCall != nil {
-						fmt.Println("[AI] Tool Call: ", msg.ToolCall.Name)
-						fmt.Printf("[AI] Tool Call Input: %s", msg.ToolCall.Arguments)
-					}else{
-						fmt.Println("[AI]: ToolCall is nil", )
-					}
-					
-				case domain.TypeToolResult:
-					if msg.ToolResult != nil {
-						fmt.Println("[AI] ToolResult : ", msg.ToolResult.Content)
-					} else {
-						fmt.Println("[AI]: ToolResult is nil", )
-					}
-					
-				} 
-			},
-		)
+					showSessionList = false
+				}
+
+				fmt.Print(">> ")
+				if !scanner.Scan() {
+					return scanner.Err()
+				}
+				prompt := scanner.Text()
+				
+				switch prompt {
+				case "/exit":
+					return nil
+				case "/list":
+					showSessionList = true
+					continue
+				}
+
+				_, err = agent.Run(cmd.Context(), 
+				session, 
+				prompt, 
+				func(msg domain.Message){
+					switch msg.Type{
+					case domain.TypeMessage:
+						fmt.Println("[AI]: ", msg.Content)
+					case domain.TypeReasoning:
+						if msg.Reasoning != nil {
+							fmt.Println("[AI] Reasoning: ", msg.Reasoning.Summary)
+						} else {
+							fmt.Println("[AI]: Reasoning is nil", )
+						}
+						
+					case domain.TypeToolCall:
+						if msg.ToolCall != nil {
+							fmt.Println("[AI] Tool Call: ", msg.ToolCall.Name)
+							fmt.Printf("[AI] Tool Call Input: %s", msg.ToolCall.Arguments)
+						}else{
+							fmt.Println("[AI]: ToolCall is nil", )
+						}
+						
+					case domain.TypeToolResult:
+						if msg.ToolResult != nil {
+							fmt.Println("[AI] ToolResult : ", msg.ToolResult.Content)
+						} else {
+							fmt.Println("[AI]: ToolResult is nil", )
+						}
+						
+					} 
+				},
+			)
 
 			if err != nil {
 				return err

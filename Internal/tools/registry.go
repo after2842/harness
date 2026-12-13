@@ -38,8 +38,8 @@ func (r *Registry)Execute(ctx context.Context, call domain.ToolCall) (domain.Too
 func (r *Registry)ToolDefinitions()([]domain.ToolDefinition){
 	var defList []domain.ToolDefinition
 	for _, tool := range r.toolList {
-		oneDef := tool.ToolDefinitions()
-		defList = append(defList, oneDef...)
+		defs := tool.ToolDefinitions()
+		defList = append(defList, defs...)
 	}
 	return defList
 }

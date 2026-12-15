@@ -8,6 +8,8 @@ import (
 )
 
 func WriteSettings(dir string, policy SandboxPolicy) (string, error) {
+
+	// must be absolute path, if not it's dangerous because agent could access it.
     if !filepath.IsAbs(dir) {
         return "", errors.New("settings directory must be absolute")
     }

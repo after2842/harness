@@ -129,8 +129,11 @@ its associated processes and resources.`,
 func (s *ShellTool)Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error){
 
 }
-
-
+/*
+/ developer's note.
+/ PATH is a dir where it stores other runnable file's dir. 
+/ PATH is in this process' memory (also env var)
+*/
 func (s *ShellTool) createShell( workDir string) (*ShellProcess, error) {
 
     // exec pkg's Command(name, args) returns a struct that describes a program. 
@@ -148,13 +151,21 @@ func (s *ShellTool) createShell( workDir string) (*ShellProcess, error) {
     //     Process *os.Process
     // }
     // Cmd.Start() or Cmd.Run()... more will run the program, which is now a process.
-    cmd := exec.Command(
+
+
+
+    cmd := exec.Command(    //Command() has lookup to PATH in its logic
+        "srt",
+        "--settings",
+        settingsPath,
+        "--",
         "/bin/bash",
         "--noprofile",
         "--norc",
     )
+    
 
-    cmd.Dir = workDir
+    cmd.Dir = workDir   //setting Current Working Directory, CWD. similar to `cd ~workdir`
 
 
     

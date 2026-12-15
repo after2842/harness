@@ -1,4 +1,4 @@
-package builtin
+package shell
 
 import (
     "fmt"
@@ -12,14 +12,22 @@ import (
 
 type ShellProcess struct {
     ID       string
+    OwnerID  string
     Process  *exec.Cmd
     Terminal *os.File
 
     done chan struct{}
     mu   sync.Mutex
 
-	output bytes.Buffer
+    done       chan struct{}    // shell process is final done. (not equal to shell pid kill)
+    readerDone chan struct{}    // indicate the PTY,fake terminal's final done.
+    closing    chan struct{}    // to see wether it's intended closing or unexpected.
+    closeOnce  sync.Once
+
+	output outputBuffer // wrapped with outputBuffer instead byte.Buffer 
+                        // because it needs truncating; this in memory ShellProcess.ouput can grow very large.
 	outputMu sync.Mutex 
+    readErr error
 }
 
 type ShellTool struct {
@@ -125,6 +133,21 @@ func (s *ShellTool)Execute(ctx context.Context, call domain.ToolCall) (domain.To
 
 func (s *ShellTool) createShell( workDir string) (*ShellProcess, error) {
 
+    // exec pkg's Command(name, args) returns a struct that describes a program. 
+    // it returns 
+    //  &Cmd {
+    //     Path    string
+    //     Args    []string
+    //     Env     []string
+    //     Dir     string
+
+    //     Stdin   io.Reader
+    //     Stdout  io.Writer
+    //     Stderr  io.Writer
+
+    //     Process *os.Process
+    // }
+    // Cmd.Start() or Cmd.Run()... more will run the program, which is now a process.
     cmd := exec.Command(
         "/bin/bash",
         "--noprofile",
@@ -133,18 +156,33 @@ func (s *ShellTool) createShell( workDir string) (*ShellProcess, error) {
 
     cmd.Dir = workDir
 
-    terminal, err := pty.Start(cmd)	// Wrapper to have a fake Terminal that talks to bash(shell), and start cmd
+
+    
+    terminal, err := pty.Start(cmd)	// Wrapper to have a fake Terminal that talks to bash(shell), and has cmd.Start()
     if err != nil {
         return nil, fmt.Errorf(
             "failed to start shell: %w", err,
         )
-    }
+    }    
+    if err = configurePTY(terminal); err != nil {
+        _ = cmd.Process.Kill()
+        _ = terminal.Close()
+        _ = cmd.Wait()
+
+        return nil, fmt.Errorf(
+            "failed to configure PTY: %w", err,
+        )
+    }    
+    
 
     shell := &ShellProcess{
         ID:       uuid.NewString(),
         Process:  cmd,
         Terminal: terminal,
         done:     make(chan struct{}),	// Done channel indicates wether This shellProcess is terminated, listening in the background goroutine below.
+        readerDone: make(chan struct{}),
+        closing:    make(chan struct{}),
+        output:     newOutputBuffer(),    
     }
 
     s.mu.Lock()	// Check read/write to ShellTool. if someone using it waits, if this is using others will wait
@@ -204,9 +242,9 @@ func (s *ShellTool) writeShell(sessionID string, input string) error {
 
 func (s *ShellTool) closeShell(sessionID string) error {
 
-    s.mu.Lock()
-
+    s.mu.RLock()
     shell, exists := s.sessions[sessionID]
+    s.mu.RUnlock()
 
     if !exists {
         s.mu.Unlock()
@@ -215,34 +253,70 @@ func (s *ShellTool) closeShell(sessionID string) error {
         )
     }
 
-    delete(s.sessions, sessionID)
+    // Notify all goroutines that shutdown has started.
+    // prevent calling twice and panic
+    shell.closeOnce.Do(func() {
+        close(shell.closing)
+    })
 
-    s.mu.Unlock()
-
-    // Close PTY
-    _ = shell.Terminal.Close()
-
-    // Terminate the shell; if already done return nil, otherwise kill the process and 
-	// wait the shell.done() be closed. 
-	// The goroutine that has cmd.Wait() will listen to complete termination of cmd, and close its shell.done()
-    select {
-    case <-shell.done:
-        return nil
-    default:
-        if err := shell.Process.Process.Kill(); err != nil {	// kills, but not waiting for final turn off
-            if err != os.ErrProcessDone {
-                return err
-            }
+    // Close PTY to interrupt the Reader and to exit for loop in readOutput goroutine.
+    // Terminal.Close() => readOutput's isExpectedReadError checks close(closing) => err? or intentional
+    if err := shell.Terminal.Close(); err != nil {
+        if !errors.Is(err, os.ErrClosed) {
+            return err
         }
     }
 
-    <-shell.done
+    // kill shell process, unless close(shell.done) already happened.
+    select {
+    case <-shell.done:
+    default:
+        err := shell.Process.Process.Kill() // this will trigger backgrond go routine listening cmd.Wait()
+
+        if err != nil &&
+            !errors.Is(err, os.ErrProcessDone) {
+            return err
+        }
+    }
+
+    // Wait for both goroutines to finish.
+    timer := time.NewTimer(5 * time.Second)
+    defer timer.Stop()
+
+    channels := []<-chan struct{}{
+        shell.done,
+        shell.readerDone,
+    }
+
+    for _, done := channels{
+        select {    // select waits until it cas select one, unless there's a default.
+        case <-done:
+        case <-timer.C: // if timer rings before two channels closed, then return err
+            return fmt.Errorf(
+                "shell cleanup timed out: %s",
+                sessionID,
+            )
+        }
+    }
+
+    // Remove only after successful cleanup.
+    s.mu.Lock()
+    delete(s.sessions, sessionID)
+    s.mu.Unlock()
 
     return nil
 }
 
 
+// It reads Terminal and WRITES bytes to ShellProcess' buffer (output outputBuffer)
+// Running in background go routine when ShellTool is created
 func (shell *ShellProcess) readOutput() {
+
+    defer close(shell.readerDone)   
+    defer shell.Terminal.Close()    // to actually clean up and turn off the Terminal(PTY) no matter 
+                                    // n, err := shell.Terminal.Read(buf) returned err != nil by 
+                                    // close(shell.closing) in closeShell, or by something else ("exit\n")
+
     buf := make([]byte, 4096)
 
     for {
@@ -251,17 +325,26 @@ func (shell *ShellProcess) readOutput() {
         if n > 0 {
 			// readOutput and readShell can race. So force them to hold outputMu.
             shell.outputMu.Lock()
-            shell.output.Write(buf[:n])
+            shell.output.append(buf[:n])
             shell.outputMu.Unlock()
         }
 
         if err != nil {
+            if !shell.isExpectedReadError(err) {
+                shell.outputMu.Lock()
+
+                shell.readErr = err
+
+                shell.outputMu.Unlock()
+            }
+
             return
         }
     }
 }
 
-func (s *ShellTool) readShell( sessionID string) (string, error) {
+// return the data in ShellProcess's buffer (may be truncated) at this point.
+func (s *ShellTool) readShell( sessionID string) (domain.ShellOutput, error) {
 
     s.mu.RLock()
     shell, exists := s.sessions[sessionID]
@@ -276,9 +359,101 @@ func (s *ShellTool) readShell( sessionID string) (string, error) {
 	// read the ShellTool.output, the read goroutine has accumulated.
 	// then resest.
     shell.outputMu.Lock()
-    defer shell.outputMu.Unlock()
-    output := shell.output.String()
-    shell.output.Reset()
+    output, truncated := shell.output.drain()
+    readErr := shell.readErr
+    shell.outputMu.Unlock()
 
-    return output, nil
+    status := domain.ShellRunning
+
+    select {
+    case <-shell.done:
+        status = domain.ShellExited
+    default:
+    }
+
+    return domain.ShellOutput{
+        SessionID: sessionID,
+        Content:   content,
+        Status:    status,
+        Truncated: truncated,
+    }, readErr
+}
+
+
+/***********************
+/ Helper functions below/
+************************/
+
+func (shell *ShellProcess) isExpectedReadError(
+    err error,
+) bool {
+
+    if errors.Is(err, io.EOF) {
+        return true
+    }
+
+    // Linux PTY slave disconnected
+    if runtime.GOOS == "linux" &&
+        errors.Is(err, syscall.EIO) {
+        return true
+    }
+
+    // PTY intentionally closed during cleanup
+    if errors.Is(err, os.ErrClosed) {
+        select {
+        case <-shell.closing:
+            return true
+        default:
+            return false
+        }
+    }
+
+    return false
+}
+
+
+// Need non blocking mode to enable; Close() stops terminal's Read() or I/O deadline
+func configurePTY(terminal *os.File) error {
+    raw, err := terminal.SyscallConn()
+    if err != nil {
+        return err
+    }
+
+    var setupErr error
+
+    err = raw.Control(func(fd uintptr) {
+        setupErr = syscall.SetNonblock(int(fd), true)
+    })
+
+    if err != nil {
+        return err
+    }
+
+    if setupErr != nil {
+        return setupErr
+    }
+
+    // Verify that Go supports deadlines for this PTY.
+    return terminal.SetDeadline(time.Time{})
+}
+
+
+func (s *ShellTool) ownedShell(
+    ownerID string,
+    shellID string,
+) (*ShellProcess, error) {
+
+    s.mu.RLock()
+    defer s.mu.RUnlock()
+
+    shell, exists := s.sessions[shellID]
+
+    if ownerID == "" ||
+        !exists ||
+        shell.ownerID != ownerID {
+
+        return nil, fmt.Errorf("shell not found")
+    }
+
+    return shell, nil
 }

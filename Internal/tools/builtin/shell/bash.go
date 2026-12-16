@@ -152,6 +152,13 @@ func (s *ShellTool) createShell( workDir string) (*ShellProcess, error) {
     // }
     // Cmd.Start() or Cmd.Run()... more will run the program, which is now a process.
 
+    policy := srt.NewSandboxPolicy(workDir) // retruns policy struct
+
+    settingsPath, err := srt.WriteSettings(settingsDir, policy) // write policy json in settingsDir
+
+    if err != nil {
+        return err
+    }
 
 
     cmd := exec.Command(    //Command() has lookup to PATH in its logic
@@ -203,6 +210,7 @@ func (s *ShellTool) createShell( workDir string) (*ShellProcess, error) {
 	//background go routine to listen to termination of cmd. If cmd terminates, it closes the shell.done channel. 
     go func() {	
         _ = cmd.Wait()
+        _ = os.Remove(settingsPath)
         close(shell.done)
     }()
 	

@@ -378,7 +378,7 @@ func (s *ShellTool) readShell( sessionID string) (domain.ShellOutput, error) {
 	// read the ShellTool.output, the read goroutine has accumulated.
 	// then resest.
     shell.outputMu.Lock()
-    output, truncated := shell.output.drain()
+    content, truncated := shell.output.drain()
     readErr := shell.readErr
     shell.outputMu.Unlock()
 

@@ -70,6 +70,8 @@ func (r *Runtime) Run(ctx context.Context,
 
 
 		for _, call := range toolCalls {
+			call.Caller.SessionID = session.ID
+			call.Caller.AgentID = session.ID
 			toolRes, err := r.tool.Execute(ctx, call)
 			onMessage(domain.Message{
 				Type: domain.TypeToolResult,

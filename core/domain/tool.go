@@ -12,6 +12,13 @@ type ToolCall struct {
     ID        string          `json:"id"`
     Name      string          `json:"name"`
     Arguments json.RawMessage `json:"arguments"`
+
+	Caller 	*ToolCaller			`json:"-"`
+}
+
+type ToolCaller struct{
+	SessionID	string 
+	AgentID		string 
 }
 
 type ToolResult struct {

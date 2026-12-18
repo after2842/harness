@@ -6,14 +6,18 @@ import (
 
 type Session struct {
 	ID string
+	MainAgent Agent
+
 	Messages []Message
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
-func NewSession (id string) (*Session) {
+func NewSession (id string, mainAgent Agent) (*Session) {
 	return &Session{
 		ID: id,
+		MainAgent: mainAgent,
 		Messages: []Message{},
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),

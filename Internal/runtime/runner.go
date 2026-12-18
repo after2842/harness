@@ -59,7 +59,7 @@ func (r *Runtime) Run(ctx context.Context,
 		for _, msg := range res.Messages {
 			onMessage(msg)	// chat.go knows how the function execution looks like, and runtime is the oen who actually execute
 	
-			if msg.Type == domain.TypeToolCall {
+			if msg.Type == domain.TypeToolCall && msg.ToolCall != nil {
 				toolCalls = append(toolCalls, *msg.ToolCall)
 			}
 		}
@@ -70,14 +70,20 @@ func (r *Runtime) Run(ctx context.Context,
 
 
 		for _, call := range toolCalls {
+			if call.Caller == nil{
+				return domain.Response{}, fmt.Errorf("No Session ID and Agent ID")
+			}
+
 			call.Caller.SessionID = session.ID
 			call.Caller.AgentID = session.ID
+
 			toolRes, err := r.tool.Execute(ctx, call)
 			onMessage(domain.Message{
 				Type: domain.TypeToolResult,
 				Role: domain.RoleTool,
 				ToolResult: &toolRes,
 			})
+			
 			if err != nil {
 				toolRes = domain.ToolResult{
 					CallID:  call.ID,

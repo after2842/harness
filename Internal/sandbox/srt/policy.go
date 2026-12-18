@@ -36,13 +36,12 @@ type NetworkPolicy struct {
 }
 
 
-func NewSandboxPolicy(workspace string) SandboxPolicy {
+func NewSandboxPolicy(sessionID string, 
+    agentID string, 
+    settingsDir string,
+    ) SandboxPolicy {
 
     sensitivePaths := []string{
-        filepath.Join(workspace, "**/.env*"),
-        filepath.Join(workspace, "**/.git"),
-        filepath.Join(workspace, "**/.ssh"),
-        filepath.Join(workspace, "**/*.pem"),
     }
 
     return SandboxPolicy{
@@ -59,15 +58,13 @@ func NewSandboxPolicy(workspace string) SandboxPolicy {
                 "/usr/share",
                 "/System/Library",
                 "/dev/null",
-                workspace,
             },
 
             AllowWrite: []string{
-                workspace,
             },
 
             DenyWrite: append(
-                []string{"/tmp/claude"},
+                []string{settingsDir},
                 sensitivePaths...,
             ),
         },

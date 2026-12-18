@@ -1,4 +1,4 @@
-package domain
+package shell
 
 import "time"
 
@@ -9,19 +9,6 @@ const (
     ShellExited  ShellStatus = "exited"
     ShellFailed  ShellStatus = "failed"
 )
-
-type ShellSession struct {
-    ID        string
-    OwnerID   string
-    WorkDir   string
-    Status    ShellStatus
-    CreatedAt time.Time
-    UpdatedAt time.Time
-}
-
-type ShellCreateArgs struct {
-    WorkDir string `json:"workdir"`
-}
 
 type ShellWriteArgs struct {
     SessionID string `json:"session_id"`

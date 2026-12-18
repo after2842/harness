@@ -35,9 +35,14 @@ var chatCmd = &cobra.Command{
 		}
 
 
-		
+		// build tool registry
 		toolRegistry := tools.NewRegistry()
 		toolRegistry.RegisterTool(&builtin.Calculator{})
+		paths, err := srt.NewPaths()
+		if err != nil {
+			return err
+		}
+		toolRegistry.RegisterTool(NewShellTool(paths))
 
 		// runner contains an application logic of this app.
 		// initialize runtime

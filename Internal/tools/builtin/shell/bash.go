@@ -32,17 +32,22 @@ type ShellProcess struct {
 
 type ShellTool struct {
     sessions map[string]*ShellProcess
-    mu       sync.RWMutex
+    paths   srt.Paths,
+    mu       sync.RWMutex,
 }
 
-func NewShellTool() *ShellTool {
+func NewShellTool(paths srt.Paths) *ShellTool {
+    if err != nil {
+        return err
+    }
     return &ShellTool{
         sessions: make(map[string]*ShellProcess),
+        paths:    paths,
     }
 }
 
 
-func (s *ShellTool) ToolDefinition() []domain.ToolDefinition {
+func (s *ShellTool) ToolDefinitions() []domain.ToolDefinition {
     return []domain.ToolDefinition{
         {
             Name: "shell_create",
@@ -134,7 +139,7 @@ func (s *ShellTool)Execute(ctx context.Context, call domain.ToolCall) (domain.To
 / PATH is a dir where it stores other runnable file's dir. 
 / PATH is in this process' memory (also env var)
 */
-func (s *ShellTool) createShell( workDir string) (*ShellProcess, error) {
+func (s *ShellTool) createShell(sessionID string, agentID string) (*ShellProcess, error) {
 
     // exec pkg's Command(name, args) returns a struct that describes a program. 
     // it returns 
@@ -152,8 +157,7 @@ func (s *ShellTool) createShell( workDir string) (*ShellProcess, error) {
     // }
     // Cmd.Start() or Cmd.Run()... more will run the program, which is now a process.
 
-    policy := srt.NewSandboxPolicy(workDir) // retruns policy struct
-
+    policy := srt.NewSandboxPolicy(sessionID, agentID, s.paths.SettingsDir) // sandbox policy struct
     settingsPath, err := srt.WriteSettings(settingsDir, policy) // write policy json in settingsDir
 
     if err != nil {

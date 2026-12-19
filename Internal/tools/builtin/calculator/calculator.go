@@ -13,6 +13,10 @@ import (
 
 type Calculator struct{}
 
+func NewCalculator(){
+	return &Calculator{}
+}
+
 var _ ports.Tool = Calculator{} // is Calculator{} IS ports.Tools?
 
 func (Calculator) ToolDefinitions() []domain.ToolDefinition {

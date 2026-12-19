@@ -52,15 +52,10 @@ func NewSandboxPolicy(sessionID string,
             ),
 
             AllowRead: []string{
-                "/bin",
-                "/usr/bin",
-                "/usr/lib",
-                "/usr/share",
-                "/System/Library",
-                "/dev/null",
             },
 
             AllowWrite: []string{
+                
             },
 
             DenyWrite: append(

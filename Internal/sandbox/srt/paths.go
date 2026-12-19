@@ -8,7 +8,7 @@ import (
 type Paths struct {
     RootDir      string
     SettingsDir  string
-    WorkspaceDir string
+    RootWorkspaceDir string
 }
 
 func NewPaths() (Paths, error) {
@@ -17,14 +17,19 @@ func NewPaths() (Paths, error) {
         return Paths{}, err
     }
 
-    root := filepath.Join(home, ".harness")
-
-    return Paths{
-        RootDir:      root,
+    paths := Paths{
+        RootDir:      filepath.Join(home, ".harness"),
         SettingsDir:  filepath.Join(root, "settings"),	// filepath handles '/' things + os based string attach. windows -> '\'
-        WorkspaceDir: filepath.Join(root, "workspaces"),
-    }, nil
+        RootWorkspaceDir: filepath.Join(root, "workspaces"),
+    }
+
+    if err = paths.EnsureDirs(); err != nil{
+        return Paths{}, err
+    }
+
+    return paths, nil
 }
+
 
 // ensure the dir by NewPath exists, if not create one with parent dir.
 func (p Paths) EnsureDirs() error {

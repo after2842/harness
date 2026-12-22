@@ -7,6 +7,7 @@ import(
 type Agent struct {
 	ID string 
 	Name string 
+	Instruction string
 	CreatedAt time.Time
 }
 

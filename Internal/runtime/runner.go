@@ -6,6 +6,7 @@ import (
 
 	"harness/core/domain"
 	"harness/core/ports"
+	"harness/internal/prompt"
 )
 
 type Runtime struct {
@@ -24,23 +25,30 @@ func New(provider ports.Provider, tool ports.Tool) *Runtime {
 
 func (r *Runtime) Run(ctx context.Context, 
 	session *domain.Session, 
-	prompt string,
+	userInput string,
 	onMessage func(msg domain.Message),
 	) (domain.Response, error) {
 
 	session.AppendSession([]domain.Message{domain.Message{
 		Type: 		domain.TypeMessage,
 		Role:		domain.RoleUser,
-		Content: 	prompt,
+		Content: 	userInput,
 	},
 	})
 
+	input := prompt.Input{
+        Instructions: session.MainAgent.Instruction,
+		ContextMessages: []domain.Message{}, //empty for now 
+        Tools:        r.tool.ToolDefinitions(),
+
+    }
+
 	// Agentic loop
 	for i := 0; i < r.maxLoop; i++ {
-		req := domain.Request{
-			Messages: session.Messages,
-			ToolDefinitions: r.tool.ToolDefinitions(),
-		}
+
+		// update history []Message from sessions generated so far
+		input.History = session.Messages
+		req := input.Build()	//
 		
 		// provider(client) logic 
 		res, err := r.provider.Generate(ctx, req)
@@ -83,7 +91,7 @@ func (r *Runtime) Run(ctx context.Context,
 				Role: domain.RoleTool,
 				ToolResult: &toolRes,
 			})
-			
+
 			if err != nil {
 				toolRes = domain.ToolResult{
 					CallID:  call.ID,

@@ -1,13 +1,26 @@
 package shell
 
 import (
+    "bytes"
+    "context"
+    "encoding/json"
+    "errors"
     "fmt"
+    "io"
     "os"
     "os/exec"
+    "runtime"
     "sync"
+    "syscall"
+    "time"
+
+    "harness/config"
+    "harness/core/domain"
+    "harness/internal/sandbox/srt"
 
     "github.com/creack/pty"
     "github.com/google/uuid"
+    "golang.org/x/sys/unix"
 )
 
 type ShellProcess struct {
@@ -16,7 +29,6 @@ type ShellProcess struct {
     Process  *exec.Cmd
     Terminal *os.File
 
-    done chan struct{}
     mu   sync.Mutex
 
     done       chan struct{}    // shell process is final done. (not equal to shell pid kill)
@@ -32,14 +44,11 @@ type ShellProcess struct {
 
 type ShellTool struct {
     sessions map[string]*ShellProcess
-    paths   srt.Paths,
-    mu       sync.RWMutex,
+    paths    config.Paths
+    mu       sync.RWMutex
 }
 
-func NewShellTool(paths srt.Paths) *ShellTool {
-    if err != nil {
-        return err
-    }
+func NewShellTool(paths config.Paths) *ShellTool {
     return &ShellTool{
         sessions: make(map[string]*ShellProcess),
         paths:    paths,
@@ -48,64 +57,19 @@ func NewShellTool(paths srt.Paths) *ShellTool {
 
 
 func (s *ShellTool) ToolDefinitions() []domain.ToolDefinition {
+    const sessionParams = `{
+        "type": "object",
+        "properties": {
+            "session_id": {"type": "string", "minLength": 1}
+        },
+        "required": ["session_id"],
+        "additionalProperties": false
+    }`
+
     return []domain.ToolDefinition{
         {
-            Name: "shell_create",
-            Description: `Create a new persistent sandboxed shell session.
-Returns a shell session ID that can be reused in subsequent tool calls.`,
-            Parameters: json.RawMessage(`{
-                "type": "object",
-                "properties": {
-                    "workdir": {
-                        "type": "string",
-                        "description": "Initial working directory within the allowed workspace."
-                    }
-                },
-                "required": ["workdir"],
-                "additionalProperties": false
-            }`),
-        },
-        {
-            Name: "shell_write",
-            Description: `Send input to an existing shell session.
-The shell preserves its working directory, environment variables,
-and running processes. Include a newline to submit a command.`,
-            Parameters: json.RawMessage(`{
-                "type": "object",
-                "properties": {
-                    "session_id": {
-                        "type": "string",
-                        "description": "ID of the existing shell session."
-                    },
-                    "input": {
-                        "type": "string",
-                        "description": "Input to send to the shell or running program."
-                    }
-                },
-                "required": ["session_id", "input"],
-                "additionalProperties": false
-            }`),
-        },
-        {
-            Name: "shell_read",
-            Description: `Read available output from an existing shell session
-without waiting indefinitely for the running process to finish.`,
-            Parameters: json.RawMessage(`{
-                "type": "object",
-                "properties": {
-                    "session_id": {
-                        "type": "string",
-                        "description": "ID of the shell session to read from."
-                    }
-                },
-                "required": ["session_id"],
-                "additionalProperties": false
-            }`),
-        },
-        {
-            Name: "shell_list",
-            Description: `List shell sessions owned by the current agent session,
-including their IDs and current status.`,
+            Name:        "shell_create",
+            Description: "Start a persistent Bash shell in your workspace. Use the returned session_id for later calls.",
             Parameters: json.RawMessage(`{
                 "type": "object",
                 "properties": {},
@@ -113,33 +77,125 @@ including their IDs and current status.`,
             }`),
         },
         {
-            Name: "shell_close",
-            Description: `Terminate an existing shell session and release
-its associated processes and resources.`,
+            Name:        "shell_write",
+            Description: "Send input exactly as given. End a command with a newline to run it. Use shell_read for output.",
             Parameters: json.RawMessage(`{
                 "type": "object",
                 "properties": {
-                    "session_id": {
-                        "type": "string",
-                        "description": "ID of the shell session to terminate."
-                    }
+                    "session_id": {"type": "string", "minLength": 1},
+                    "input": {"type": "string", "minLength": 1}
                 },
-                "required": ["session_id"],
+                "required": ["session_id", "input"],
                 "additionalProperties": false
             }`),
+        },
+        {
+            Name:        "shell_read",
+            Description: "Read and clear buffered output without waiting. Status indicates whether the shell is still running.",
+            Parameters:  json.RawMessage(sessionParams),
+        },
+        {
+            Name:        "shell_close",
+            Description: "Close the shell and release its resources. Read any remaining output first.",
+            Parameters:  json.RawMessage(sessionParams),
         },
     }
 }
 
-func (s *ShellTool)Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error){
+func (s *ShellTool) Execute(ctx context.Context, call domain.ToolCall) (domain.ToolResult, error) {
+    result := domain.ToolResult{CallID: call.ID}
+    if err := ctx.Err(); err != nil {
+        return result, err
+    }
 
+    caller := call.Caller
+    if caller == nil || caller.SessionID == "" || caller.AgentID == "" {
+        return result, errors.New("missing session ID or agent ID")
+    }
+
+    raw := bytes.TrimSpace(call.Arguments)
+    if !json.Valid(raw) || raw[0] != '{' {
+        return result, fmt.Errorf("%s expects a JSON object", call.Name)
+    }
+    decode := func(args any) error {
+        decoder := json.NewDecoder(bytes.NewReader(raw))
+        decoder.DisallowUnknownFields()
+        return decoder.Decode(args)
+    }
+
+    var output ShellOutput
+    switch call.Name {
+    case "shell_create":
+        if err := decode(&struct{}{}); err != nil {
+            return result, err
+        }
+        shell, err := s.createShell(caller.SessionID, caller.AgentID)
+        if err != nil {
+            return result, err
+        }
+        output = ShellOutput{SessionID: shell.ID, Status: ShellRunning}
+
+    case "shell_write":
+        var args ShellWriteArgs
+        if err := decode(&args); err != nil {
+            return result, err
+        }
+        if args.Input == "" {
+            return result, errors.New("input is required")
+        }
+        if _, err := s.ownedShell(caller.AgentID, args.SessionID); err != nil {
+            return result, err
+        }
+        if err := s.writeShell(args.SessionID, args.Input); err != nil {
+            return result, err
+        }
+        output = ShellOutput{SessionID: args.SessionID, Status: ShellRunning}
+
+    case "shell_read":
+        var args ShellReadArgs
+        if err := decode(&args); err != nil {
+            return result, err
+        }
+        if _, err := s.ownedShell(caller.AgentID, args.SessionID); err != nil {
+            return result, err
+        }
+        var err error
+        output, err = s.readShell(args.SessionID)
+        if err != nil {
+            return result, err
+        }
+
+    case "shell_close":
+        var args ShellCloseArgs
+        if err := decode(&args); err != nil {
+            return result, err
+        }
+        if _, err := s.ownedShell(caller.AgentID, args.SessionID); err != nil {
+            return result, err
+        }
+        if err := s.closeShell(args.SessionID); err != nil {
+            return result, err
+        }
+        output = ShellOutput{SessionID: args.SessionID, Status: ShellExited}
+
+    default:
+        return result, fmt.Errorf("unknown shell tool: %s", call.Name)
+    }
+
+    data, err := json.Marshal(output)
+    if err != nil {
+        return result, err
+    }
+    result.Content = string(data)
+    return result, nil
 }
+
 /*
 / developer's note.
 / PATH is a dir where it stores other runnable file's dir. 
 / PATH is in this process' memory (also env var)
 */
-func (s *ShellTool) createShell(sessionID string, agentID string) (*ShellProcess, error) {
+func (s *ShellTool) createShell(chatSessionID string, agentID string) (*ShellProcess, error) {
 
     // exec pkg's Command(name, args) returns a struct that describes a program. 
     // it returns 
@@ -157,13 +213,26 @@ func (s *ShellTool) createShell(sessionID string, agentID string) (*ShellProcess
     // }
     // Cmd.Start() or Cmd.Run()... more will run the program, which is now a process.
 
-    policy := srt.NewSandboxPolicy(sessionID, agentID, s.paths.SettingsDir) // sandbox policy struct
-    settingsPath, err := srt.WriteSettings(settingsDir, policy) // write policy json in settingsDir
-
+    agentWorkspace, err := s.paths.EnsureAgentWorkspace(
+        chatSessionID,
+        agentID,
+    )
     if err != nil {
-        return err
+        return nil, err
     }
 
+    policy, err := srt.NewSandboxPolicy(
+        agentWorkspace,
+        s.paths.SettingsDir,
+    )
+    if err != nil {
+        return nil, err
+    }
+
+    settingsPath, err := srt.WriteSettings(s.paths.SettingsDir, policy) // write policy json in settingsDir
+    if err != nil {
+        return nil, err
+    }
 
     cmd := exec.Command(    //Command() has lookup to PATH in its logic
         "srt",
@@ -176,20 +245,23 @@ func (s *ShellTool) createShell(sessionID string, agentID string) (*ShellProcess
     )
     
 
-    cmd.Dir = workDir   //setting Current Working Directory, CWD. similar to `cd ~workdir`
+    cmd.Dir = agentWorkspace   //setting Current Working Directory, CWD. similar to `cd ~workdir`
 
 
     
     terminal, err := pty.Start(cmd)	// Wrapper to have a fake Terminal that talks to bash(shell), and has cmd.Start()
     if err != nil {
+        _ = os.Remove(settingsPath)
         return nil, fmt.Errorf(
             "failed to start shell: %w", err,
         )
-    }    
-    if err = configurePTY(terminal); err != nil {
+    }
+
+    terminal, err = configurePTY(terminal)
+    if err != nil {
         _ = cmd.Process.Kill()
-        _ = terminal.Close()
         _ = cmd.Wait()
+        _ = os.Remove(settingsPath)
 
         return nil, fmt.Errorf(
             "failed to configure PTY: %w", err,
@@ -199,6 +271,7 @@ func (s *ShellTool) createShell(sessionID string, agentID string) (*ShellProcess
 
     shell := &ShellProcess{
         ID:       uuid.NewString(),
+        OwnerID:  agentID,
         Process:  cmd,
         Terminal: terminal,
         done:     make(chan struct{}),	// Done channel indicates wether This shellProcess is terminated, listening in the background goroutine below.
@@ -220,7 +293,7 @@ func (s *ShellTool) createShell(sessionID string, agentID string) (*ShellProcess
 	
 	//backgroun go routine to listen the output.
 	// it start listening the output buffer in PYT in every iterations, and updates ShellTool's output buffer. 
-	go readOutput()
+	go shell.readOutput()
 
     return shell, nil
 }
@@ -270,7 +343,6 @@ func (s *ShellTool) closeShell(sessionID string) error {
     s.mu.RUnlock()
 
     if !exists {
-        s.mu.Unlock()
         return fmt.Errorf(
             "shell not found: %s", sessionID,
         )
@@ -311,7 +383,7 @@ func (s *ShellTool) closeShell(sessionID string) error {
         shell.readerDone,
     }
 
-    for _, done := channels{
+    for _, done := range channels {
         select {    // select waits until it cas select one, unless there's a default.
         case <-done:
         case <-timer.C: // if timer rings before two channels closed, then return err
@@ -324,7 +396,9 @@ func (s *ShellTool) closeShell(sessionID string) error {
 
     // Remove only after successful cleanup.
     s.mu.Lock()
-    delete(s.sessions, sessionID)
+    if s.sessions[sessionID] == shell {
+        delete(s.sessions, sessionID)
+    }
     s.mu.Unlock()
 
     return nil
@@ -367,14 +441,14 @@ func (shell *ShellProcess) readOutput() {
 }
 
 // return the data in ShellProcess's buffer (may be truncated) at this point.
-func (s *ShellTool) readShell( sessionID string) (domain.ShellOutput, error) {
+func (s *ShellTool) readShell( sessionID string) (ShellOutput, error) {
 
     s.mu.RLock()
     shell, exists := s.sessions[sessionID]
     s.mu.RUnlock()
 
     if !exists {
-        return "", fmt.Errorf(
+        return ShellOutput{}, fmt.Errorf(
             "shell not found: %s", sessionID,
         )
     }
@@ -386,15 +460,15 @@ func (s *ShellTool) readShell( sessionID string) (domain.ShellOutput, error) {
     readErr := shell.readErr
     shell.outputMu.Unlock()
 
-    status := domain.ShellRunning
+    status := ShellRunning
 
     select {
     case <-shell.done:
-        status = domain.ShellExited
+        status = ShellExited
     default:
     }
 
-    return domain.ShellOutput{
+    return ShellOutput{
         SessionID: sessionID,
         Content:   content,
         Status:    status,
@@ -435,29 +509,29 @@ func (shell *ShellProcess) isExpectedReadError(
 }
 
 
-// Need non blocking mode to enable; Close() stops terminal's Read() or I/O deadline
-func configurePTY(terminal *os.File) error {
-    raw, err := terminal.SyscallConn()
+// Close must interrupt a pending Read so the reader goroutine can exit.
+func configurePTY(terminal *os.File) (*os.File, error) {
+    if err := terminal.SetDeadline(time.Time{}); err == nil {
+        return terminal, nil
+    }
+    defer terminal.Close()
+
+    // On macOS, Go needs a non-blocking descriptor when os.NewFile runs.
+    fd, err := unix.FcntlInt(terminal.Fd(), unix.F_DUPFD_CLOEXEC, 0)
     if err != nil {
-        return err
+        return nil, err
+    }
+    if err := unix.SetNonblock(fd, true); err != nil {
+        _ = unix.Close(fd)
+        return nil, err
     }
 
-    var setupErr error
-
-    err = raw.Control(func(fd uintptr) {
-        setupErr = syscall.SetNonblock(int(fd), true)
-    })
-
-    if err != nil {
-        return err
+    ready := os.NewFile(uintptr(fd), terminal.Name())
+    if err := ready.SetDeadline(time.Time{}); err != nil {
+        _ = ready.Close()
+        return nil, err
     }
-
-    if setupErr != nil {
-        return setupErr
-    }
-
-    // Verify that Go supports deadlines for this PTY.
-    return terminal.SetDeadline(time.Time{})
+    return ready, nil
 }
 
 
@@ -471,9 +545,7 @@ func (s *ShellTool) ownedShell(
 
     shell, exists := s.sessions[shellID]
 
-    if ownerID == "" ||
-        !exists ||
-        shell.ownerID != ownerID {
+    if ownerID == "" || !exists || shell.OwnerID != ownerID {
 
         return nil, fmt.Errorf("shell not found")
     }

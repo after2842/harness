@@ -1,7 +1,5 @@
 package shell
 
-import "time"
-
 type ShellStatus string
 
 const (

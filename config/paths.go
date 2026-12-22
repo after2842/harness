@@ -1,4 +1,4 @@
-package srt
+package config
 
 import (
     "os"
@@ -11,19 +11,21 @@ type Paths struct {
     RootWorkspaceDir string
 }
 
+
 func NewPaths() (Paths, error) {
     home, err := os.UserHomeDir()
     if err != nil {
         return Paths{}, err
     }
 
+    root := filepath.Join(home, ".harness")
     paths := Paths{
-        RootDir:      filepath.Join(home, ".harness"),
+        RootDir:      root,
         SettingsDir:  filepath.Join(root, "settings"),	// filepath handles '/' things + os based string attach. windows -> '\'
         RootWorkspaceDir: filepath.Join(root, "workspaces"),
     }
 
-    if err = paths.EnsureDirs(); err != nil{
+    if err = paths.EnsureBaseDirs(); err != nil{
         return Paths{}, err
     }
 
@@ -32,10 +34,10 @@ func NewPaths() (Paths, error) {
 
 
 // ensure the dir by NewPath exists, if not create one with parent dir.
-func (p Paths) EnsureDirs() error {
+func (p Paths) EnsureBaseDirs() error {
     dirs := []string{
         p.SettingsDir,
-        p.WorkspaceDir,
+        p.RootWorkspaceDir,
     }
 
     for _, dir := range dirs {
@@ -48,3 +50,16 @@ func (p Paths) EnsureDirs() error {
 
     return nil
 }
+
+func (p Paths) EnsureAgentWorkspace(sessionID string, agentID string) (string, error) {
+    SessionWorkspaceDir := filepath.Join(p.RootWorkspaceDir, sessionID)
+    AgentWorkspaceDir := filepath.Join(SessionWorkspaceDir, agentID)
+
+    if err := os.MkdirAll(AgentWorkspaceDir, 0700); err != nil{
+        return "", err
+    }
+
+    return AgentWorkspaceDir, nil
+}
+
+

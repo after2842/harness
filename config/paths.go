@@ -51,9 +51,17 @@ func (p Paths) EnsureBaseDirs() error {
     return nil
 }
 
+func (p Paths) AgentWorkspace(sessionID string, agentID string) string {
+
+    return filepath.Join(
+        p.RootWorkspaceDir,
+        sessionID,
+        agentID,
+    )
+}
+
 func (p Paths) EnsureAgentWorkspace(sessionID string, agentID string) (string, error) {
-    SessionWorkspaceDir := filepath.Join(p.RootWorkspaceDir, sessionID)
-    AgentWorkspaceDir := filepath.Join(SessionWorkspaceDir, agentID)
+    AgentWorkspaceDir := p.AgentWorkspace(sessionID, agentID)
 
     if err := os.MkdirAll(AgentWorkspaceDir, 0700); err != nil{
         return "", err

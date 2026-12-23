@@ -4,11 +4,14 @@ import (
 	"embed"
 	"slices"
 	"strings"
+	_ "embed"
 	
 	"harness/core/domain"
 )
 
-//_ go:embed base.md
+
+
+//go:embed base.md
 var baseInstruction string
 
 // Input to an agent

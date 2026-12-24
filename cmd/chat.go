@@ -39,7 +39,7 @@ var chatCmd = &cobra.Command{
 		toolRegistry := tools.NewRegistry()
 
 		toolRegistry.RegisterTool(builtin.NewCalculator())
-		
+
 		paths, err := srt.NewPaths()
 		if err != nil {
 			return err
@@ -76,8 +76,11 @@ var chatCmd = &cobra.Command{
 					}				
 					
 					if sessionID == "New Chat"{
-						session = domain.NewSession(uuid.NewString())
+						agent := domain.NewAgent(uuid.NewString(), "Default Agent")
+						session = domain.NewSession(uuid.NewString(), []domain.Agent{agent})
+
 						sessionsList = append(sessionsList, session.ID)
+
 						sessionMap[session.ID] = session
 					} else {
 						session = sessionMap[sessionID]
@@ -89,9 +92,9 @@ var chatCmd = &cobra.Command{
 				if !scanner.Scan() {
 					return scanner.Err()
 				}
-				prompt := scanner.Text()
+				userInput := scanner.Text()
 				
-				switch prompt {
+				switch userInput {
 				case "/exit":
 					return nil
 				case "/list":
@@ -101,7 +104,7 @@ var chatCmd = &cobra.Command{
 
 				_, err = agent.Run(cmd.Context(), 
 				session, 
-				prompt, 
+				userInput, 
 				func(msg domain.Message){
 					switch msg.Type{
 					case domain.TypeMessage:

@@ -6,7 +6,7 @@ import (
 
 type Session struct {
 	ID string
-	MainAgent Agent
+	MainAgents []Agent
 
 	Messages []Message
 
@@ -14,10 +14,10 @@ type Session struct {
 	UpdatedAt time.Time
 }
 
-func NewSession (id string, mainAgent Agent) (*Session) {
+func NewSession (id string, mainAgents []Agent) (*Session) {
 	return &Session{
 		ID: id,
-		MainAgent: mainAgent,
+		mainAgents: mainAgents,
 		Messages: []Message{},
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),

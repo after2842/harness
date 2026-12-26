@@ -23,14 +23,17 @@ const (
 )
 
 type Message struct {
-    Type       MessageType `json:"type"`
-    Role       Role        `json:"role"`
-    Content    string      `json:"content,omitempty"`
+    Type    MessageType `json:"type"`
+    Role    Role        `json:"role"`
+    Content string      `json:"content,omitempty"`
+
+    AgentID string `json:"agent_id,omitempty"`
 
     ToolCall   *ToolCall   `json:"tool_call,omitempty"`
     ToolResult *ToolResult `json:"tool_result,omitempty"`
-    Reasoning  *Reasoning   `json:"reasoning,omitempty"`
-    CreatedAt  time.Time   `json:"created_at"`
+    Reasoning  *Reasoning  `json:"reasoning,omitempty"`
+
+    CreatedAt time.Time `json:"created_at"`
 }
 
 type Response struct {

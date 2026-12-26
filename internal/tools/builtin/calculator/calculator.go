@@ -13,7 +13,7 @@ import (
 
 type Calculator struct{}
 
-func NewCalculator(){
+func NewCalculator() *Calculator {
 	return &Calculator{}
 }
 

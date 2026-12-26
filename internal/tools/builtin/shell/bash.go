@@ -16,6 +16,7 @@ import (
 
     "harness/config"
     "harness/core/domain"
+    "harness/internal/memory"
     "harness/internal/sandbox/srt"
 
     "github.com/creack/pty"
@@ -25,7 +26,7 @@ import (
 
 type ShellProcess struct {
     ID       string
-    OwnerID  string
+    Owner    domain.ToolCaller
     Process  *exec.Cmd
     Terminal *os.File
 
@@ -129,7 +130,7 @@ func (s *ShellTool) Execute(ctx context.Context, call domain.ToolCall) (domain.T
         if err := decode(&struct{}{}); err != nil {
             return result, err
         }
-        shell, err := s.createShell(caller.SessionID, caller.AgentID)
+        shell, err := s.createShell(*caller)
         if err != nil {
             return result, err
         }
@@ -143,7 +144,7 @@ func (s *ShellTool) Execute(ctx context.Context, call domain.ToolCall) (domain.T
         if args.Input == "" {
             return result, errors.New("input is required")
         }
-        if _, err := s.ownedShell(caller.AgentID, args.SessionID); err != nil {
+        if _, err := s.ownedShell(*caller, args.SessionID); err != nil {
             return result, err
         }
         if err := s.writeShell(args.SessionID, args.Input); err != nil {
@@ -156,7 +157,7 @@ func (s *ShellTool) Execute(ctx context.Context, call domain.ToolCall) (domain.T
         if err := decode(&args); err != nil {
             return result, err
         }
-        if _, err := s.ownedShell(caller.AgentID, args.SessionID); err != nil {
+        if _, err := s.ownedShell(*caller, args.SessionID); err != nil {
             return result, err
         }
         var err error
@@ -170,7 +171,7 @@ func (s *ShellTool) Execute(ctx context.Context, call domain.ToolCall) (domain.T
         if err := decode(&args); err != nil {
             return result, err
         }
-        if _, err := s.ownedShell(caller.AgentID, args.SessionID); err != nil {
+        if _, err := s.ownedShell(*caller, args.SessionID); err != nil {
             return result, err
         }
         if err := s.closeShell(args.SessionID); err != nil {
@@ -195,7 +196,7 @@ func (s *ShellTool) Execute(ctx context.Context, call domain.ToolCall) (domain.T
 / PATH is a dir where it stores other runnable file's dir. 
 / PATH is in this process' memory (also env var)
 */
-func (s *ShellTool) createShell(chatSessionID string, agentID string) (*ShellProcess, error) {
+func (s *ShellTool) createShell(caller domain.ToolCaller) (*ShellProcess, error) {
 
     // exec pkg's Command(name, args) returns a struct that describes a program. 
     // it returns 
@@ -213,18 +214,16 @@ func (s *ShellTool) createShell(chatSessionID string, agentID string) (*ShellPro
     // }
     // Cmd.Start() or Cmd.Run()... more will run the program, which is now a process.
 
-    agentWorkspace, err := s.paths.EnsureAgentWorkspace(
-        chatSessionID,
-        agentID,
-    )
+    agentWorkspace, err := s.paths.EnsureAgentWorkspace(caller.SessionID, caller.AgentID)
     if err != nil {
         return nil, err
     }
-
-    policy, err := srt.NewSandboxPolicy(
-        agentWorkspace,
-        s.paths.SettingsDir,
-    )
+    if !caller.IsSubAgent {
+        if err := memory.NewStore(s.paths).EnsureAgentMemory(caller.AgentID); err != nil {
+            return nil, err
+        }
+    }
+    policy, err := srt.NewSandboxPolicy(s.paths, caller)
     if err != nil {
         return nil, err
     }
@@ -245,6 +244,7 @@ func (s *ShellTool) createShell(chatSessionID string, agentID string) (*ShellPro
     )
     
 
+    cmd.Env = shellEnv()
     cmd.Dir = agentWorkspace   //setting Current Working Directory, CWD. similar to `cd ~workdir`
 
 
@@ -271,7 +271,7 @@ func (s *ShellTool) createShell(chatSessionID string, agentID string) (*ShellPro
 
     shell := &ShellProcess{
         ID:       uuid.NewString(),
-        OwnerID:  agentID,
+        Owner:    caller,
         Process:  cmd,
         Terminal: terminal,
         done:     make(chan struct{}),	// Done channel indicates wether This shellProcess is terminated, listening in the background goroutine below.
@@ -536,19 +536,52 @@ func configurePTY(terminal *os.File) (*os.File, error) {
 
 
 func (s *ShellTool) ownedShell(
-    ownerID string,
+    caller domain.ToolCaller,
     shellID string,
 ) (*ShellProcess, error) {
-
     s.mu.RLock()
     defer s.mu.RUnlock()
 
     shell, exists := s.sessions[shellID]
-
-    if ownerID == "" || !exists || shell.OwnerID != ownerID {
-
+    if caller.AgentID == "" || caller.SessionID == "" || !exists || shell.Owner != caller {
         return nil, fmt.Errorf("shell not found")
     }
-
     return shell, nil
+}
+
+// Close an agent's shells on departure. Closing the tool stops all sessions.
+func (s *ShellTool) CloseOwner(owner domain.ToolCaller) error {
+    return s.closeMatching(&owner)
+}
+
+func (s *ShellTool) Close() error {
+    return s.closeMatching(nil)
+}
+
+func (s *ShellTool) closeMatching(owner *domain.ToolCaller) error {
+    s.mu.RLock()
+    var ids []string
+    for id, shell := range s.sessions {
+        if owner == nil || shell.Owner == *owner {
+            ids = append(ids, id)
+        }
+    }
+    s.mu.RUnlock()
+
+    var err error
+    for _, id := range ids {
+        err = errors.Join(err, s.closeShell(id))
+    }
+    return err
+}
+
+// Filesystem rules do not remove inherited credentials.
+func shellEnv() []string {
+    var env []string
+    for _, key := range []string{"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR"} {
+        if value, ok := os.LookupEnv(key); ok {
+            env = append(env, key+"="+value)
+        }
+    }
+    return env
 }
